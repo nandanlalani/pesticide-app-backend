@@ -40,10 +40,10 @@ router.post('/', ...ownerOnly, async (req, res) => {
 router.put('/:id', ...ownerOnly, async (req, res) => {
   const { username, password, full_name, email, phone, role } = req.body;
   try {
-    // Only re-hash if a new password was explicitly sent
     let hashed;
-    if (password) {
-      hashed = await bcrypt.hash(password, 10);
+    // Only rehash if a new password is provided; otherwise, keep existing hash
+    if (password && password.trim()) {
+      hashed = await bcrypt.hash(password.trim(), 10);
     } else {
       const { rows } = await pool.query(`SELECT password FROM users WHERE id = $1`, [req.params.id]);
       hashed = rows[0]?.password;
@@ -55,6 +55,20 @@ router.put('/:id', ...ownerOnly, async (req, res) => {
     res.json({ success: true });
   } catch (e) {
     if (e.code === '23505') return res.status(409).json({ error: 'Username already exists' });
+    res.status(500).json({ error: e.message });
+  }
+});
+
+// PATCH /api/users/:id/password — owner only: reset any user's password
+router.patch('/:id/password', ...ownerOnly, async (req, res) => {
+  const { new_password } = req.body;
+  if (!new_password) return res.status(400).json({ error: 'new_password is required' });
+  if (new_password.length < 4) return res.status(400).json({ error: 'Password must be at least 4 characters' });
+  try {
+    const hashed = await bcrypt.hash(new_password, 10);
+    await pool.query(`UPDATE users SET password = $1 WHERE id = $2`, [hashed, req.params.id]);
+    res.json({ success: true });
+  } catch (e) {
     res.status(500).json({ error: e.message });
   }
 });

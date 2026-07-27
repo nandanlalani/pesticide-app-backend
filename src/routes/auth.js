@@ -2,6 +2,7 @@ const express = require('express');
 const bcrypt = require('bcryptjs');
 const jwt = require('jsonwebtoken');
 const { pool } = require('../db');
+const { auth } = require('../middleware/auth');
 
 const router = express.Router();
 
@@ -34,6 +35,30 @@ router.post('/login', async (req, res) => {
   } catch (e) {
     console.error(e);
     res.status(500).json({ error: 'Server error' });
+  }
+});
+
+// PATCH /api/auth/change-password — any authenticated user changes their own password
+router.patch('/change-password', auth, async (req, res) => {
+  const { current_password, new_password } = req.body;
+  if (!current_password || !new_password) {
+    return res.status(400).json({ error: 'Current and new password are required' });
+  }
+  if (new_password.length < 4) {
+    return res.status(400).json({ error: 'New password must be at least 4 characters' });
+  }
+  try {
+    const { rows } = await pool.query(`SELECT password FROM users WHERE id = $1`, [req.user.id]);
+    if (!rows[0]) return res.status(404).json({ error: 'User not found' });
+
+    const match = await bcrypt.compare(current_password, rows[0].password);
+    if (!match) return res.status(401).json({ error: 'Current password is incorrect' });
+
+    const hashed = await bcrypt.hash(new_password, 10);
+    await pool.query(`UPDATE users SET password = $1 WHERE id = $2`, [hashed, req.user.id]);
+    res.json({ success: true });
+  } catch (e) {
+    res.status(500).json({ error: e.message });
   }
 });
 
