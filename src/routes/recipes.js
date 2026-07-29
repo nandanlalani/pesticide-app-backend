@@ -5,10 +5,22 @@ const { auth, requireRole } = require('../middleware/auth');
 const router = express.Router();
 const canManage = [auth, requireRole('owner', 'formulation')];
 
-// GET /api/recipes
+// GET /api/recipes — optionally filter by ?category_id=X
 router.get('/', auth, async (req, res) => {
   try {
-    const { rows } = await pool.query(`SELECT * FROM recipes ORDER BY name`);
+    const { category_id } = req.query;
+    let query = `
+      SELECT r.*, pc.name as category_name, pc.color as category_color
+      FROM recipes r
+      LEFT JOIN product_categories pc ON r.category_id = pc.id
+    `;
+    const params = [];
+    if (category_id) {
+      query += ` WHERE r.category_id = $1`;
+      params.push(category_id);
+    }
+    query += ` ORDER BY r.name`;
+    const { rows } = await pool.query(query, params);
     res.json(rows);
   } catch (e) {
     res.status(500).json({ error: e.message });
@@ -18,7 +30,12 @@ router.get('/', auth, async (req, res) => {
 // GET /api/recipes/:id — full recipe with items (includes ingredient names — for owner)
 router.get('/:id', auth, async (req, res) => {
   try {
-    const { rows: recipeRows } = await pool.query(`SELECT * FROM recipes WHERE id=$1`, [req.params.id]);
+    const { rows: recipeRows } = await pool.query(`
+      SELECT r.*, pc.name as category_name, pc.color as category_color
+      FROM recipes r
+      LEFT JOIN product_categories pc ON r.category_id = pc.id
+      WHERE r.id = $1
+    `, [req.params.id]);
     if (!recipeRows.length) return res.status(404).json({ error: 'Recipe not found' });
     const { rows: items } = await pool.query(`
       SELECT ri.*, i.name as ingredient_name, i.unit as ingredient_unit
@@ -35,7 +52,12 @@ router.get('/:id', auth, async (req, res) => {
 // GET /api/recipes/:id/ids-only — items with ingredient IDs only (no names — for formulation dept)
 router.get('/:id/ids-only', ...canManage, async (req, res) => {
   try {
-    const { rows: recipeRows } = await pool.query(`SELECT * FROM recipes WHERE id=$1`, [req.params.id]);
+    const { rows: recipeRows } = await pool.query(`
+      SELECT r.*, pc.name as category_name, pc.color as category_color
+      FROM recipes r
+      LEFT JOIN product_categories pc ON r.category_id = pc.id
+      WHERE r.id = $1
+    `, [req.params.id]);
     if (!recipeRows.length) return res.status(404).json({ error: 'Recipe not found' });
     const { rows: items } = await pool.query(`
       SELECT id, ingredient_id, quantity_per_unit, unit
@@ -49,15 +71,15 @@ router.get('/:id/ids-only', ...canManage, async (req, res) => {
 
 // POST /api/recipes
 router.post('/', ...canManage, async (req, res) => {
-  const { name, description, items } = req.body;
+  const { name, description, items, category_id } = req.body;
   if (!name) return res.status(400).json({ error: 'Recipe name required' });
   if (!items || items.length === 0) return res.status(400).json({ error: 'At least one ingredient required' });
   const client = await pool.connect();
   try {
     await client.query('BEGIN');
     const { rows } = await client.query(
-      `INSERT INTO recipes (name, description) VALUES ($1, $2) RETURNING id`,
-      [name.trim(), description || '']
+      `INSERT INTO recipes (name, description, category_id) VALUES ($1, $2, $3) RETURNING id`,
+      [name.trim(), description || '', category_id || null]
     );
     const recipeId = rows[0].id;
     for (const item of items) {
@@ -78,13 +100,13 @@ router.post('/', ...canManage, async (req, res) => {
 
 // PUT /api/recipes/:id
 router.put('/:id', ...canManage, async (req, res) => {
-  const { name, description, items } = req.body;
+  const { name, description, items, category_id } = req.body;
   const client = await pool.connect();
   try {
     await client.query('BEGIN');
     await client.query(
-      `UPDATE recipes SET name=$1, description=$2 WHERE id=$3`,
-      [name.trim(), description || '', req.params.id]
+      `UPDATE recipes SET name=$1, description=$2, category_id=$3 WHERE id=$4`,
+      [name.trim(), description || '', category_id || null, req.params.id]
     );
     await client.query(`DELETE FROM recipe_items WHERE recipe_id=$1`, [req.params.id]);
     for (const item of items) {

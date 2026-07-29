@@ -15,6 +15,7 @@ app.use('/api/ingredients', require('./routes/ingredients'));
 app.use('/api/barrels',     require('./routes/barrels'));
 app.use('/api/recipes',     require('./routes/recipes'));
 app.use('/api/orders',      require('./routes/orders'));
+app.use('/api/categories',  require('./routes/categories'));
 
 // Health check — Render pings this to keep the service alive
 app.get('/health', (req, res) => res.json({ status: 'ok', timestamp: new Date().toISOString() }));

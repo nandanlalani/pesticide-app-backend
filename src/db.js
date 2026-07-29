@@ -31,10 +31,18 @@ const initDb = async () => {
       quantity      REAL DEFAULT 0
     );
 
+    CREATE TABLE IF NOT EXISTS product_categories (
+      id         SERIAL PRIMARY KEY,
+      name       TEXT UNIQUE NOT NULL,
+      color      TEXT DEFAULT '#2E7D32',
+      sort_order INTEGER DEFAULT 0
+    );
+
     CREATE TABLE IF NOT EXISTS recipes (
       id          SERIAL PRIMARY KEY,
       name        TEXT NOT NULL,
-      description TEXT DEFAULT ''
+      description TEXT DEFAULT '',
+      category_id INTEGER REFERENCES product_categories(id) ON DELETE SET NULL
     );
 
     CREATE TABLE IF NOT EXISTS recipe_items (
@@ -65,6 +73,31 @@ const initDb = async () => {
       quantity_used REAL NOT NULL
     );
   `);
+
+  // Add category_id column to recipes if it doesn't exist (migration for existing DBs)
+  await pool.query(`
+    ALTER TABLE recipes ADD COLUMN IF NOT EXISTS category_id INTEGER REFERENCES product_categories(id) ON DELETE SET NULL;
+  `);
+
+  // Seed default product categories
+  const defaultCategories = [
+    { name: 'Insecticides',        color: '#BF360C', sort_order: 1 },
+    { name: 'Fungicides',          color: '#1565C0', sort_order: 2 },
+    { name: 'Herbicides',          color: '#2E7D32', sort_order: 3 },
+    { name: 'AntiViral',           color: '#6A1B9A', sort_order: 4 },
+    { name: 'PGRs/PGPs',           color: '#00695C', sort_order: 5 },
+    { name: 'Surfactant',          color: '#E65100', sort_order: 6 },
+    { name: 'Granules',            color: '#795548', sort_order: 7 },
+    { name: 'Special Application', color: '#AD1457', sort_order: 8 },
+  ];
+  for (const cat of defaultCategories) {
+    await pool.query(
+      `INSERT INTO product_categories (name, color, sort_order)
+       VALUES ($1, $2, $3)
+       ON CONFLICT (name) DO NOTHING`,
+      [cat.name, cat.color, cat.sort_order]
+    );
+  }
 
   // Seed default owner if not present (password: owner123)
   const { rows } = await pool.query(`SELECT id FROM users WHERE username = 'owner'`);
