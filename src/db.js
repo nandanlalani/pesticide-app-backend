@@ -21,7 +21,8 @@ const initDb = async () => {
     CREATE TABLE IF NOT EXISTS ingredients (
       id    SERIAL PRIMARY KEY,
       name  TEXT NOT NULL,
-      unit  TEXT NOT NULL
+      unit  TEXT NOT NULL,
+      low_stock_threshold REAL DEFAULT 0
     );
 
     CREATE TABLE IF NOT EXISTS barrels (
@@ -72,11 +73,52 @@ const initDb = async () => {
       ingredient_id INTEGER NOT NULL REFERENCES ingredients(id),
       quantity_used REAL NOT NULL
     );
+
+    CREATE TABLE IF NOT EXISTS push_tokens (
+      id         SERIAL PRIMARY KEY,
+      user_id    INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      token      TEXT NOT NULL,
+      platform   TEXT DEFAULT '',
+      updated_at TEXT NOT NULL DEFAULT to_char(now(), 'YYYY-MM-DD"T"HH24:MI:SS"Z"'),
+      UNIQUE (user_id, token)
+    );
+
+    CREATE TABLE IF NOT EXISTS dealers (      id         SERIAL PRIMARY KEY,
+      name       TEXT UNIQUE NOT NULL,
+      contact    TEXT DEFAULT '',
+      address    TEXT DEFAULT '',
+      created_at TEXT NOT NULL DEFAULT to_char(now(), 'YYYY-MM-DD"T"HH24:MI:SS"Z"')
+    );
+
+    CREATE TABLE IF NOT EXISTS finished_goods (
+      id          SERIAL PRIMARY KEY,
+      recipe_id   INTEGER NOT NULL REFERENCES recipes(id),
+      bottle_size TEXT NOT NULL,
+      quantity    INTEGER NOT NULL DEFAULT 0,
+      UNIQUE (recipe_id, bottle_size)
+    );
+
+    CREATE TABLE IF NOT EXISTS dispatch_records (
+      id              SERIAL PRIMARY KEY,
+      finished_good_id INTEGER NOT NULL REFERENCES finished_goods(id),
+      recipe_id       INTEGER NOT NULL REFERENCES recipes(id),
+      bottle_size     TEXT NOT NULL,
+      quantity        INTEGER NOT NULL,
+      dealer_name     TEXT NOT NULL,
+      notes           TEXT DEFAULT '',
+      dispatched_by   INTEGER NOT NULL REFERENCES users(id),
+      dispatched_at   TEXT NOT NULL
+    );
   `);
 
   // Add category_id column to recipes if it doesn't exist (migration for existing DBs)
   await pool.query(`
     ALTER TABLE recipes ADD COLUMN IF NOT EXISTS category_id INTEGER REFERENCES product_categories(id) ON DELETE SET NULL;
+  `);
+
+  // Add low_stock_threshold to ingredients if it doesn't exist
+  await pool.query(`
+    ALTER TABLE ingredients ADD COLUMN IF NOT EXISTS low_stock_threshold REAL DEFAULT 0;
   `);
 
   // Seed default product categories
